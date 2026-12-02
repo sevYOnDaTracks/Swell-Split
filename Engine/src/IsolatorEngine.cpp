@@ -13,7 +13,7 @@
 #undef ORT_API_MANUAL_INIT
 #include "Fft.h"
 #include "PhaseMatch.h"
-#include "Resampler.h"
+#include "swell/Resampler.h"
 #include "ResidualSplit.h"
 
 namespace swell {

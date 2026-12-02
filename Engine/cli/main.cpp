@@ -14,7 +14,11 @@
 #include "WavFile.h"
 #include "swell/IsolatorEngine.h"
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+#else
+int main(int argc, char** argv) {
+#endif
     namespace fs = std::filesystem;
     if (argc < 3) {
         std::fprintf(stderr, "usage: swell_split_cli <input.wav> <output_dir> [--model <file.onnx>] [--threads N]\n");
@@ -25,9 +29,9 @@ int wmain(int argc, wchar_t** argv) {
         swell::IsolatorEngineConfig config;
         config.modelPath = fs::path(argv[0]).parent_path() / "voice_isolator_offline.onnx";
         for (int i = 3; i + 1 < argc; i += 2) {
-            const std::wstring key = argv[i];
-            if (key == L"--model") config.modelPath = argv[i + 1];
-            else if (key == L"--threads") config.threads = std::stoi(argv[i + 1]);
+            const std::string key = fs::path(argv[i]).string();
+            if (key == "--model") config.modelPath = argv[i + 1];
+            else if (key == "--threads") config.threads = std::stoi(fs::path(argv[i + 1]).string());
             else { std::fprintf(stderr, "unknown option\n"); return 2; }
         }
 

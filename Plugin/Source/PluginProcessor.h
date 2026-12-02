@@ -22,7 +22,10 @@
 class SwellSplitProcessor final : public juce::AudioProcessor, private juce::Thread {
 public:
     enum class State { idle, capturing, analysing, ready, failed };
+    enum class Stem { mix, voice, reverb, noise };
     static constexpr double maxCaptureSeconds = 180.0;
+    static constexpr double maxFileSeconds = 600.0;
+    static constexpr int overviewColumns = 900;
 
     SwellSplitProcessor();
     ~SwellSplitProcessor() override;
@@ -52,6 +55,17 @@ public:
     void stopCaptureAndAnalyse();
     void cancelAnalysis();
     void clearTake();
+    void analyseFile(const juce::File&);           ///< a dropped audio file instead of a capture
+    void startPreview();                           ///< plays the analysed passage from the plugin itself
+    void stopPreview();
+    bool isPreviewing() const { return previewing.load(); }
+    bool hasTake() const { return activeTake.load() != nullptr; }
+    /// Writes the passage as a 32-bit float WAV with the current settings (mix) or one stem alone.
+    /// Returns the file, or an invalid File if there is nothing to write. Message thread.
+    juce::File renderStem(Stem, const juce::File& directory) const;
+    /// Peaks for the display (original and voice). False if there is nothing to show.
+    bool getOverview(std::vector<float>& original, std::vector<float>& voice) const;
+    float getPlayPosition() const { return playPosition.load(); }   ///< in [0, 1], or -1 when the stems are not playing
 
     State getState() const { return state.load(); }
     float getProgress() const { return progress.load(); }
@@ -95,6 +109,10 @@ private:
     std::atomic<State> state{State::idle};
     std::atomic<float> progress{0.0f};
     std::atomic<bool> playingStems{false};
+    std::atomic<bool> previewing{false};
+    std::atomic<std::int64_t> previewPosition{0};
+    std::atomic<float> playPosition{-1.0f};
+    juce::File pendingFile;                                          // set on the message thread before the analysis starts
     juce::CriticalSection messageLock;
     juce::String message;
 

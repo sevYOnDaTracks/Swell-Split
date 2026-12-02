@@ -135,6 +135,58 @@ int main(int argc, char** argv) {
     reset(); setParam(processor, id::reverbGain, -9.0f); setParam(processor, id::noiseGain, -15.0f);
     render("5_reglage_doux_reverb-9_bruit-15.wav");
 
+    // Export / drag-out files, internal preview, and the dropped-file path.
+    auto readBack = [&](const juce::File& file, juce::AudioBuffer<float>& into) {
+        std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(file));
+        if (r == nullptr) return false;
+        into.setSize(static_cast<int>(r->numChannels), static_cast<int>(r->lengthInSamples));
+        return r->read(&into, 0, static_cast<int>(r->lengthInSamples), 0, true, true);
+    };
+    using Stem = SwellSplitProcessor::Stem;
+    juce::AudioBuffer<float> fileMix, fileVoice, fileReverb, fileNoise, sum;
+    const juce::File exportDir = outDir.getChildFile("export");
+    const juce::File mixFile = processor.renderStem(Stem::mix, exportDir);
+    const bool exported = readBack(mixFile, fileMix) && readBack(processor.renderStem(Stem::voice, exportDir), fileVoice)
+                          && readBack(processor.renderStem(Stem::reverb, exportDir), fileReverb)
+                          && readBack(processor.renderStem(Stem::noise, exportDir), fileNoise);
+    if (!exported) { std::puts("export failed"); return 1; }
+    std::printf("exported mix file vs plugin output (same settings): %.1f dB\n", levelDb(fileMix, rendered));
+    sum.makeCopyOf(fileVoice);
+    for (int c = 0; c < channels; ++c) { sum.addFrom(c, 0, fileReverb, c, 0, total); sum.addFrom(c, 0, fileNoise, c, 0, total); }
+    std::printf("exported voice + reverb + noise vs input: %.1f dB\n", levelDb(sum, source));
+
+    {   // preview: the host is stopped, the plugin plays the passage itself
+        juce::AudioBuffer<float> previewed(channels, total);
+        juce::MidiBuffer midi;
+        processor.startPreview();
+        for (int at = 0; at < total; at += block) {
+            const int n = juce::jmin(block, total - at);
+            juce::AudioBuffer<float> io(channels, n);
+            io.clear();
+            processor.processBlock(io, midi);
+            for (int c = 0; c < channels; ++c) previewed.copyFrom(c, at, io, c, 0, n);
+        }
+        std::printf("preview vs exported mix: %.1f dB, stopped at the end: %s\n", levelDb(previewed, fileMix), processor.isPreviewing() ? "no" : "yes");
+    }
+
+    processor.analyseFile(inputFile);   // same audio, dropped as a file
+    while (processor.getState() == SwellSplitProcessor::State::analysing) juce::Thread::sleep(200);
+    juce::AudioBuffer<float> droppedVoice;
+    if (processor.getState() != SwellSplitProcessor::State::ready || !readBack(processor.renderStem(Stem::voice, exportDir.getChildFile("dropped")), droppedVoice)) {
+        std::printf("dropped file analysis failed: %s\n", processor.getStatusMessage().toRawUTF8());
+        return 1;
+    }
+    std::printf("dropped file voice vs captured voice: %.1f dB\n", levelDb(droppedVoice, fileVoice));
+    {   // preview up to the middle, so the picture shows the meters and the play position
+        juce::MidiBuffer midi;
+        processor.startPreview();
+        for (int at = 0; at < total / 2; at += block) {
+            juce::AudioBuffer<float> io(channels, block);
+            io.clear();
+            processor.processBlock(io, midi);
+        }
+    }
+
     // Picture of the real editor, in the state left by the last render.
     if (std::unique_ptr<juce::AudioProcessorEditor> editor{processor.createEditor()}) {
         const juce::Image image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 2.0f);
@@ -142,6 +194,16 @@ int main(int argc, char** argv) {
         png.deleteFile();
         if (auto stream = png.createOutputStream()) juce::PNGImageFormat().writeImageToStream(image, *stream);
         std::printf("wrote interface.png\n");
+    }
+    // Same editor with another accent colour and a larger window (settings are kept in the plugin state).
+    processor.apvts.state.setProperty("accent", 1, nullptr);
+    processor.apvts.state.setProperty("uiWidth", 990, nullptr);
+    if (std::unique_ptr<juce::AudioProcessorEditor> editor{processor.createEditor()}) {
+        std::printf("large editor: %d x %d\n", editor->getWidth(), editor->getHeight());
+        const juce::Image image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+        const juce::File png = outDir.getChildFile("interface_accent_150.png");
+        png.deleteFile();
+        if (auto stream = png.createOutputStream()) juce::PNGImageFormat().writeImageToStream(image, *stream);
     }
     return 0;
 }

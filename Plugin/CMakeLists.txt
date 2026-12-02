@@ -51,22 +51,38 @@ if(WIN32)
     target_link_libraries(SwellSplit INTERFACE delayimp)
 endif()
 
+# Models shipped with the plugin: the 8-bit one is in the repository, the 32-bit one ("Best")
+# is exported locally (Prototype/export_onnx.py) and only bundled when present.
+set(SWELL_MODEL_FILES "${SWELL_MODELS}/voice_isolator_offline_int8.onnx")
+if(EXISTS "${SWELL_MODELS}/voice_isolator_offline.onnx")
+    list(APPEND SWELL_MODEL_FILES "${SWELL_MODELS}/voice_isolator_offline.onnx")
+endif()
+
+if(WIN32)
+    set(SWELL_RUNTIME_FILES "${SWELL_ORT}/onnxruntime.dll" "${SWELL_ORT}/onnxruntime_providers_shared.dll")
+elseif(APPLE)
+    # Not built or tested yet (no Mac at hand): the dylib is copied next to the binary and found through @loader_path.
+    file(GLOB SWELL_RUNTIME_FILES "${SWELL_ORT}/libonnxruntime*.dylib")
+    set_target_properties(SwellSplit PROPERTIES BUILD_RPATH "@loader_path" INSTALL_RPATH "@loader_path")
+endif()
+
 foreach(format ${SWELL_FORMATS})
     set(target SwellSplit_${format})
     if(NOT TARGET ${target})
         continue()
     endif()
-    if(format STREQUAL "VST3")
-        set(model_dir "$<TARGET_FILE_DIR:${target}>/../Resources")
-    else()
+    if(format STREQUAL "Standalone" AND NOT APPLE)
         set(model_dir "$<TARGET_FILE_DIR:${target}>")
+    else()
+        set(model_dir "$<TARGET_FILE_DIR:${target}>/../Resources")   # plugin bundle: Contents/Resources
+    endif()
+    if(APPLE)
+        set_target_properties(${target} PROPERTIES BUILD_RPATH "@loader_path" INSTALL_RPATH "@loader_path")
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${model_dir}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${SWELL_MODELS}/voice_isolator_offline_int8.onnx" "${SWELL_MODELS}/voice_isolator_offline.onnx" "${model_dir}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${SWELL_ORT}/onnxruntime.dll" "${SWELL_ORT}/onnxruntime_providers_shared.dll" "$<TARGET_FILE_DIR:${target}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SWELL_MODEL_FILES} "${model_dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SWELL_RUNTIME_FILES} "$<TARGET_FILE_DIR:${target}>"
         COMMENT "Copying the models and ONNX Runtime next to ${target}")
 endforeach()
 
@@ -75,7 +91,9 @@ juce_add_console_app(SwellSplit_HostSimulation PRODUCT_NAME "SwellSplit_HostSimu
 target_sources(SwellSplit_HostSimulation PRIVATE Tests/HostSimulation.cpp)
 target_include_directories(SwellSplit_HostSimulation PRIVATE Source)
 target_link_libraries(SwellSplit_HostSimulation PRIVATE SwellSplit swell_engine juce::juce_audio_formats)
+if(APPLE)
+    set_target_properties(SwellSplit_HostSimulation PROPERTIES BUILD_RPATH "@loader_path")
+endif()
 add_custom_command(TARGET SwellSplit_HostSimulation POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${SWELL_ORT}/onnxruntime.dll" "${SWELL_ORT}/onnxruntime_providers_shared.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SWELL_RUNTIME_FILES}
         "${SWELL_MODELS}/voice_isolator_offline_int8.onnx" "$<TARGET_FILE_DIR:SwellSplit_HostSimulation>")

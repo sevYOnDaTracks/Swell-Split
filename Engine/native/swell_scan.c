@@ -1,6 +1,9 @@
 /*
  * Swell Split - selective state-space scan (the recurrence inside every Mamba
- * layer of the voice isolator), in C with AVX2 and OpenMP.
+ * layer of the voice isolator), in C. With MSVC and /arch:AVX2 the inner loop
+ * uses AVX2 and the vector exp of the Microsoft runtime; everywhere else (clang,
+ * gcc, Apple Silicon) it is a plain loop the compiler can vectorise. OpenMP is
+ * used when the compiler provides it.
  *
  *   h[t] = exp(delta[t] * a) * h[t-1] + delta[t] * u[t] * b[t]
  *   y[t] = sum_n(h[t][n] * c[t][n]) + d * u[t]        (* silu(z[t]) if gated)
@@ -15,8 +18,15 @@
  * No allocation: `state` is the working memory. Rows are independent, so they
  * run in parallel. Matches the reference recurrence to float32 rounding.
  */
-#include <immintrin.h>
 #include <math.h>
+#include <stddef.h>
+
+#if defined(_MSC_VER) && defined(__AVX2__)
+#define SWELL_SCAN_AVX2 1
+#include <immintrin.h>
+#else
+#define SWELL_SCAN_AVX2 0
+#endif
 #include <string.h>
 
 #ifdef _WIN32
@@ -31,7 +41,7 @@ SWELL_API void swell_selective_scan(
     const float* b, const float* c, const float* d, const float* z,
     int batch, int frames, int channels, int states, int carrying)
 {
-    const int vec = states & ~7;
+    const int vec = SWELL_SCAN_AVX2 ? (states & ~7) : 0;
     int row;
 #pragma omp parallel for schedule(static)
     for (row = 0; row < batch; ++row) {
@@ -50,6 +60,7 @@ SWELL_API void swell_selective_scan(
                 float* hc = h + (size_t)ch * states;
                 float out = 0.0f;
                 int n = 0;
+#if SWELL_SCAN_AVX2
                 if (vec) {
                     const __m256 vstep = _mm256_set1_ps(step);
                     const __m256 vdrive = _mm256_set1_ps(drive);
@@ -66,6 +77,7 @@ SWELL_API void swell_selective_scan(
                     s = _mm_hadd_ps(s, s);
                     out = _mm_cvtss_f32(s);
                 }
+#endif
                 for (; n < states; ++n) {
                     hc[n] = expf(step * rate[n]) * hc[n] + drive * bt[n];
                     out += hc[n] * ct[n];

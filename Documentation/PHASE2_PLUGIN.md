@@ -29,6 +29,18 @@ Comme l'analyse est plus lente que la lecture, le plugin travaille en deux temps
 
 Hors de la zone analysée, le son passe tel quel. Si l'audio de la piste change, il faut recapturer.
 
+## 2 bis. Sortir le résultat du plugin
+
+Le résultat est fait pour redevenir un fichier audio dans le projet, afin que le plugin puisse être retiré.
+
+- **Entrée** : capture depuis la timeline, ou fichier audio déposé sur le plugin (wav, aiff, flac, mp3, ogg ; 10 minutes max ; converti à la fréquence du projet).
+- **Forme d'onde** : gris = original, blanc = voix isolée, trait rouge = position de lecture.
+- **Pré-écoute** : le bouton lecture joue le passage depuis le plugin, DAW à l'arrêt, avec les réglages en cours.
+- **Glisser-déposer** : depuis la forme d'onde, on glisse le mix avec les réglages en cours ; depuis une icône de stem, ce stem seul. Fichiers WAV 32 bits flottants, écrits dans le dossier temporaire `Swell Split`.
+- **Export** : écrit le mix et les trois stems dans un dossier choisi.
+
+Vérifié par `Plugin/Tests/HostSimulation.cpp` : le fichier mix exporté est identique à la sortie du plugin, les trois stems exportés se resomment à l'entrée (−149,5 dB), la pré-écoute est identique au mix exporté, un fichier déposé donne la même voix que la capture.
+
 ## 3. Ce qui existe
 
 | Élément | Emplacement | Vérification |
@@ -75,11 +87,12 @@ Régénérer les modèles : `Prototype\.venv311\Scripts\python Prototype\export_
 ## 5. Limites connues
 
 - **Pas de temps réel** avec ce modèle sur ce type de processeur (voir section 1).
-- Les stems analysés ne sont **pas enregistrés dans le projet du DAW** : à la réouverture il faut recapturer.
+- Les stems analysés ne sont **pas enregistrés dans le projet du DAW** : à la réouverture il faut recapturer, ou mieux, glisser le résultat sur une piste avant de fermer (section 2 bis).
+- **Glisser-déposer vers le DAW : non testé dans un DAW.** Le plugin écrit le fichier et lance le glisser-déposer du système ; l'acceptation dépend de l'hôte. Le bouton d'export sert de secours.
 - Capture limitée à 3 minutes, une seule zone à la fois.
 - Chaque canal stéréo est traité séparément (temps doublé).
-- Interface : fonctionnelle, pas encore le design Swell Audio. Pas encore de presets, A/B, sélection LIVE / STUDIO / ULTRA.
-- AU / macOS : le projet CMake le prévoit mais rien n'est compilé ni testé (pas de Mac ; il faudra ONNX Runtime pour macOS et le scan sans AVX2).
+- Interface : noir et blanc, logo Swell Audio, icônes (`Plugin/Source/UI/`). Roue de réglages : couleur d'accent (7 choix), taille (75 à 200 %), qualité. Fenêtre redimensionnable par le coin (proportions fixes) ; taille et couleur sont gardées dans l'état du plugin. Vérifié par capture d'image seulement, pas à la souris. Pas encore de presets, A/B, ni de mode temps réel léger.
+- AU / macOS : code rendu portable (scan sans AVX2 hors MSVC, OpenMP facultatif, CMake par plateforme) mais **rien n'est compilé ni testé sur Mac** : voir [MAC.md](MAC.md).
 - Le runtime OpenMP de Microsoft (`vcomp140.dll`, redistribuable Visual C++) doit être présent sur la machine.
 - Voix chantée et comparaison d'écoute avec dxSplit : toujours non faites.
 

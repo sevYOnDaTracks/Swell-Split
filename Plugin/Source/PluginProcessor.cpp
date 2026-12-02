@@ -2,7 +2,10 @@
 
 #include "Parameters/Parameters.h"
 #include "PluginEditor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include "swell/IsolatorEngine.h"
+#include "swell/Resampler.h"
 
 #if JUCE_WINDOWS
  #include <windows.h>
@@ -151,8 +154,10 @@ void SwellSplitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     // 3. Playback: stems where the timeline is analysed, the live input elsewhere.
     const swell::AnalysedTake* take = activeTake.load(std::memory_order_acquire);
-    const bool usable = take != nullptr && playing && hasPosition && take->sampleRate == hostSampleRate;
-    const std::int64_t offset = usable ? position - take->startSample : 0;
+    const bool preview = previewing.load(std::memory_order_relaxed) && take != nullptr;
+    const bool usable = take != nullptr && take->sampleRate == hostSampleRate
+                        && (preview || (take->timelineBound && playing && hasPosition));
+    const std::int64_t offset = !usable ? 0 : preview ? previewPosition.load(std::memory_order_relaxed) : position - take->startSample;
     const int takeChannels = usable ? take->numChannels() : 0;
     float peak[3] = {0.0f, 0.0f, 0.0f};
     bool usedStems = false;
@@ -181,6 +186,13 @@ void SwellSplitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
     for (size_t s = 0; s < 3; ++s) meters[s].store(peak[s], std::memory_order_relaxed);
     playingStems.store(usedStems, std::memory_order_relaxed);
+    playPosition.store(usedStems ? static_cast<float>(static_cast<double>(offset + numSamples) / take->numSamples) : -1.0f,
+                       std::memory_order_relaxed);
+    if (preview) {
+        const std::int64_t next = offset + numSamples;
+        previewPosition.store(next, std::memory_order_relaxed);
+        if (!usable || next >= take->numSamples) previewing.store(false, std::memory_order_relaxed);
+    }
 }
 
 // ---------------------------------------------------------------- capture / analysis control (message thread)
@@ -209,7 +221,99 @@ void SwellSplitProcessor::cancelAnalysis() {
     if (state.load() == State::analysing) signalThreadShouldExit();
 }
 
+void SwellSplitProcessor::analyseFile(const juce::File& file) {
+    const State now = state.load();
+    if (now == State::analysing || now == State::capturing || isThreadRunning()) return;
+    pendingFile = file;
+    previewing.store(false);
+    progress.store(0.0f);
+    setMessage({});
+    state.store(State::analysing);
+    startThread();
+}
+
+void SwellSplitProcessor::startPreview() {
+    if (activeTake.load() == nullptr) return;
+    previewPosition.store(0);
+    previewing.store(true);
+}
+
+void SwellSplitProcessor::stopPreview() { previewing.store(false); }
+
+bool SwellSplitProcessor::getOverview(std::vector<float>& original, std::vector<float>& voice) const {
+    if (const auto* take = activeTake.load()) {
+        original = take->peakInput;
+        voice = take->peakVoice;
+        return true;
+    }
+    // While capturing: what has been recorded so far (display only, read without a lock).
+    voice.clear();
+    const int count = recorded.load();
+    if (state.load() != State::capturing || count <= 0) { original.clear(); return false; }
+    original.assign(static_cast<size_t>(overviewColumns), 0.0f);
+    const int step = juce::jmax(1, count / (overviewColumns * 64));
+    for (int c = 0; c < recordBuffer.getNumChannels(); ++c) {
+        const float* data = recordBuffer.getReadPointer(c);
+        for (int i = 0; i < count; i += step) {
+            const auto column = static_cast<size_t>(static_cast<juce::int64>(i) * overviewColumns / count);
+            original[column] = juce::jmax(original[column], std::abs(data[i]));
+        }
+    }
+    return true;
+}
+
+juce::File SwellSplitProcessor::renderStem(Stem stem, const juce::File& directory) const {
+    const juce::ScopedLock lock(takeLock);   // keeps the take alive while it is written
+    const auto* take = activeTake.load();
+    if (take == nullptr || !directory.createDirectory()) return {};
+    const int channels = take->numChannels(), count = take->numSamples;
+    juce::AudioBuffer<float> out(channels, count);
+
+    const bool anySolo = voiceSolo->load() > 0.5f || reverbSolo->load() > 0.5f || noiseSolo->load() > 0.5f;
+    auto gain = [anySolo](std::atomic<float>* db, std::atomic<float>* mute, std::atomic<float>* solo) {
+        if (mute->load() > 0.5f || (anySolo && solo->load() < 0.5f)) return 0.0f;
+        const float value = db->load();
+        return value <= swell::params::stemGainMinDb + 0.05f ? 0.0f : juce::Decibels::decibelsToGain(value);
+    };
+    float gv = 0.0f, gr = 0.0f, gn = 0.0f, wet = 1.0f, level = 1.0f;
+    const char* suffix = "mix";
+    switch (stem) {
+        case Stem::mix:
+            gv = gain(voiceGain, voiceMute, voiceSolo);
+            gr = gain(reverbGain, reverbMute, reverbSolo);
+            gn = gain(noiseGain, noiseMute, noiseSolo);
+            wet = dryWet->load() / 100.0f;
+            level = juce::Decibels::decibelsToGain(inputGain->load() + outputGain->load());
+            break;
+        case Stem::voice:  gv = 1.0f; suffix = "voice"; break;
+        case Stem::reverb: gr = 1.0f; suffix = "reverb"; break;
+        case Stem::noise:  gn = 1.0f; suffix = "noise"; break;
+    }
+    for (int c = 0; c < channels; ++c) {
+        const auto ch = static_cast<size_t>(c);
+        float* dest = out.getWritePointer(c);
+        for (int i = 0; i < count; ++i) {
+            const auto at = static_cast<size_t>(i);
+            const float in = take->input[ch][at], v = take->voice[ch][at], nz = take->noise[ch][at];
+            dest[i] = level * (wet * (gv * v + gr * (in - v - nz) + gn * nz) + (1.0f - wet) * in);
+        }
+    }
+
+    const juce::File file = directory.getChildFile(juce::File::createLegalFileName(juce::String(take->name) + " - " + suffix + ".wav"));
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    if (auto stream = file.createOutputStream()) {
+        std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), take->sampleRate, static_cast<unsigned>(channels), 32, {}, 0));
+        if (writer != nullptr) {
+            stream.release();   // the writer owns the stream now
+            if (writer->writeFromAudioSampleBuffer(out, 0, count)) return file;
+        }
+    }
+    return {};
+}
+
 void SwellSplitProcessor::clearTake() {
+    previewing.store(false);
     activeTake.store(nullptr);   // the take itself is freed later, never while the audio thread may read it
     if (state.load() == State::ready) state.store(State::idle);
 }
@@ -246,9 +350,30 @@ juce::File SwellSplitProcessor::findModel(bool best) const {
 // ---------------------------------------------------------------- analysis thread
 
 void SwellSplitProcessor::run() {
-    wait(60);   // let the audio thread finish the block it was recording
     auto take = std::make_unique<swell::AnalysedTake>();
-    {
+    const juce::File file = std::exchange(pendingFile, juce::File());
+    if (file != juce::File()) {
+        // A dropped file: read it and bring it to the host rate, so it can be previewed and exported as is.
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+        if (reader == nullptr || reader->lengthInSamples <= 0) {
+            setMessage("Cannot read " + file.getFileName());
+            state.store(activeTake.load() != nullptr ? State::ready : State::failed);
+            return;
+        }
+        const int length = static_cast<int>(juce::jmin<juce::int64>(reader->lengthInSamples, static_cast<juce::int64>(maxFileSeconds * reader->sampleRate)));
+        const int channels = juce::jmin(2, static_cast<int>(reader->numChannels));
+        juce::AudioBuffer<float> audio(channels, length);
+        reader->read(&audio, 0, length, 0, true, true);
+        take->sampleRate = hostSampleRate;
+        take->timelineBound = false;
+        take->name = file.getFileNameWithoutExtension().toStdString();
+        for (int c = 0; c < channels; ++c)
+            take->input.push_back(swell::resample(audio.getReadPointer(c), static_cast<size_t>(length), reader->sampleRate, take->sampleRate));
+        take->numSamples = static_cast<int>(take->input.front().size());
+    } else {
+        wait(60);   // let the audio thread finish the block it was recording
         const juce::ScopedLock lock(takeLock);
         take->sampleRate = hostSampleRate;
         take->startSample = recordStart.load();
@@ -265,7 +390,11 @@ void SwellSplitProcessor::run() {
             const juce::File model = findModel(wanted == 1);
             if (!model.existsAsFile()) throw std::runtime_error("model file not found next to the plugin (Resources folder)");
             swell::IsolatorEngineConfig config;
+           #if JUCE_WINDOWS
             config.modelPath = std::filesystem::path(model.getFullPathName().toWideCharPointer());
+           #else
+            config.modelPath = std::filesystem::path(model.getFullPathName().toStdString());
+           #endif
             engine = std::make_unique<swell::IsolatorEngine>(config);
             engineQuality = wanted;
         }
@@ -291,6 +420,9 @@ void SwellSplitProcessor::run() {
         return;
     }
 
+    take->peakInput = swell::AnalysedTake::overview(take->input, take->numSamples, overviewColumns);
+    take->peakVoice = swell::AnalysedTake::overview(take->voice, take->numSamples, overviewColumns);
+    previewing.store(false);
     {
         const juce::ScopedLock lock(takeLock);
         activeTake.store(take.get(), std::memory_order_release);

@@ -1,6 +1,8 @@
 // Swell Split - line icons, drawn as vector paths in a 24 x 24 box.
 #pragma once
 
+#include <cmath>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace swell::ui {
@@ -101,6 +103,54 @@ inline Icon bolt() {   // fast
 inline Icon star() {   // best
     Icon i;
     i.fill.addStar({12.0f, 12.5f}, 5, 4.2f, 9.5f, 0.0f);
+    return i;
+}
+
+inline Icon play() {
+    Icon i;
+    i.fill.startNewSubPath(8.0f, 5.0f); i.fill.lineTo(19.0f, 12.0f); i.fill.lineTo(8.0f, 19.0f); i.fill.closeSubPath();
+    return i;
+}
+
+inline Icon exportFiles() {   // arrow leaving a tray
+    Icon i;
+    i.stroke.startNewSubPath(12.0f, 15.0f); i.stroke.lineTo(12.0f, 3.5f);
+    i.stroke.startNewSubPath(7.5f, 8.0f);   i.stroke.lineTo(12.0f, 3.5f); i.stroke.lineTo(16.5f, 8.0f);
+    i.stroke.startNewSubPath(4.5f, 14.0f);  i.stroke.lineTo(4.5f, 20.0f); i.stroke.lineTo(19.5f, 20.0f); i.stroke.lineTo(19.5f, 14.0f);
+    return i;
+}
+
+inline Icon dropHere() {   // arrow entering a tray
+    Icon i;
+    i.stroke.startNewSubPath(12.0f, 3.5f);  i.stroke.lineTo(12.0f, 15.0f);
+    i.stroke.startNewSubPath(7.5f, 10.5f);  i.stroke.lineTo(12.0f, 15.0f); i.stroke.lineTo(16.5f, 10.5f);
+    i.stroke.startNewSubPath(4.5f, 14.0f);  i.stroke.lineTo(4.5f, 20.0f); i.stroke.lineTo(19.5f, 20.0f); i.stroke.lineTo(19.5f, 14.0f);
+    return i;
+}
+
+inline Icon gear() {   // settings
+    Icon i;
+    i.stroke.addEllipse(9.0f, 9.0f, 6.0f, 6.0f);
+    i.stroke.addEllipse(5.5f, 5.5f, 13.0f, 13.0f);
+    for (int k = 0; k < 8; ++k) {
+        const float a = 0.25f * pi * static_cast<float>(k);
+        i.stroke.startNewSubPath(12.0f + 6.5f * std::sin(a), 12.0f - 6.5f * std::cos(a));
+        i.stroke.lineTo(12.0f + 9.5f * std::sin(a), 12.0f - 9.5f * std::cos(a));
+    }
+    return i;
+}
+
+inline Icon dragOut() {   // arrow leaving towards the host
+    Icon i;
+    i.stroke.startNewSubPath(7.0f, 17.0f);  i.stroke.lineTo(17.0f, 7.0f);
+    i.stroke.startNewSubPath(9.5f, 7.0f);   i.stroke.lineTo(17.0f, 7.0f); i.stroke.lineTo(17.0f, 14.5f);
+    return i;
+}
+
+inline Icon grip() {   // six dots: this can be dragged
+    Icon i;
+    for (float x : {9.0f, 15.0f})
+        for (float y : {6.0f, 12.0f, 18.0f}) i.fill.addEllipse(x - 1.6f, y - 1.6f, 3.2f, 3.2f);
     return i;
 }
 

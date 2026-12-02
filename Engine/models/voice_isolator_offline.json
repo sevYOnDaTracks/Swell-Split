@@ -1,0 +1,63 @@
+{
+  "source": "inworld/voice-isolator",
+  "licence": "Apache-2.0",
+  "mode": "offline",
+  "config": {
+    "width": 512,
+    "block_types": [
+      "transformer",
+      "mamba",
+      "transformer",
+      "mamba",
+      "transformer",
+      "mamba",
+      "transformer"
+    ],
+    "num_heads": 8,
+    "n_fft": 2048,
+    "hop_length": 480,
+    "sample_rate": 48000,
+    "band_plan": [
+      [
+        100,
+        1000
+      ],
+      [
+        250,
+        4000
+      ],
+      [
+        500,
+        8000
+      ],
+      [
+        1000,
+        16000
+      ],
+      [
+        2000,
+        24000
+      ]
+    ],
+    "correction_bound": 0.5,
+    "chunk_seconds": 8.0,
+    "overlap_seconds": 2.0,
+    "exclusive_self_attention": true,
+    "exclusive_axes": "time",
+    "mamba_state": 16,
+    "mamba_conv": 4,
+    "mamba_expand": 2,
+    "causal": false,
+    "lookahead_frames": 0,
+    "lookahead_frames_choices": [],
+    "dual_mode": false,
+    "mode_film": false,
+    "attention_window_frames": 0,
+    "offline_passes": 1
+  },
+  "lookahead_frames": 0,
+  "parameters": 64047112,
+  "bands": 46,
+  "input": "spectrum float32 [1, bins, T, 2]",
+  "output": "correction float32 [1, bins, T, 2]"
+}

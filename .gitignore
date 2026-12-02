@@ -1,7 +1,9 @@
 # Third-party code and binaries: fetched separately (see Documentation/PHASE2_PLUGIN.md)
 ThirdParty/
-# Models: exported locally with Prototype/export_onnx.py (too large for GitHub)
-Engine/models/
+# Models: the 8-bit one is committed; the 32-bit one (257 MB) is exported locally with Prototype/export_onnx.py
+Engine/models/*
+!Engine/models/voice_isolator_offline_int8.onnx
+!Engine/models/voice_isolator_offline.json
 # Build outputs
 build/
 *.dll

@@ -1,38 +1,45 @@
 # SWELL SPLIT
 
-Plugin de séparation audio par IA de Swell Audio : Voice / Reverb / Noise.
+Plugin audio de Swell Audio : sépare une prise en **Voice / Reverb / Noise**.
 
-État : **phase 1 (analyse du SDK + prototype)**. Le plugin JUCE n'est pas commencé.
-Le prototype fonctionne avec le vrai moteur Rapidly SDK 1.2.0, mais en mode démo filigrané tant qu'aucune clé n'est fournie : la qualité sonore n'est pas encore évaluable.
+![Interface](Documentation/interface.png)
 
-Rapports :
-- [Documentation/PHASE1_RAPIDLY_ANALYSIS.md](Documentation/PHASE1_RAPIDLY_ANALYSIS.md) — Rapidly SDK (payant au-delà de l'essai)
-- [Documentation/PHASE1B_OPEN_SOURCE_ENGINE.md](Documentation/PHASE1B_OPEN_SOURCE_ENGINE.md) — moteur gratuit DeepFilterNet3 + WPE, résultats mesurés
+## Comment ça marche
 
-## Utilisation du prototype
+Le modèle est trop lourd pour le temps réel sur un processeur de portable. Le plugin fonctionne donc ainsi :
 
-```powershell
-cd Prototype
-python -m venv .venv
-.venv\Scripts\python -m pip install numpy scipy soundfile psutil pystoi
-.venv\Scripts\python separate.py chemin\vers\fichier.wav --mode ULTRA --out sortie
-```
+1. **Capture** (bouton rouge) pendant que le DAW joue, ou **dépose un fichier audio** sur le plugin.
+2. Analyse en arrière-plan (environ 2× la durée en qualité Fast sur un Core Ultra 7 255U).
+3. Réglage des trois stems (fader, mute, solo), écoute avec le bouton lecture.
+4. **Glisse** la pastille `⠿ ↗` (sur la forme d'onde = mixage réglé, à côté d'une icône = ce stem seul) vers une piste du DAW, ou bouton d'export.
 
-Modes : `LIVE` (11 ms), `STUDIO` (32 ms), `ULTRA` (96 ms).
-Sorties : `voice.wav`, `reverb.wav`, `noise.wav`, `reconstructed.wav`, `report.json`.
+Roue de réglages : couleur d'accent, taille de la fenêtre, qualité (Fast / Best). La fenêtre se redimensionne aussi par le coin.
 
-Clé Rapidly (essai 30 jours à demander sur rapidly.io) :
+## État
 
-```powershell
-$env:RAPIDLY_LICENSE_KEY = "lk_..."
-```
+- Windows : VST3 et Standalone compilés, vérifiés par un test sans DAW (`Plugin/Tests/HostSimulation.cpp`).
+- **Jamais testé dans un vrai DAW**, gestes souris (glisser-déposer, menu) non vérifiés.
+- **macOS / AU : code préparé mais jamais compilé** → [Documentation/MAC.md](Documentation/MAC.md).
+
+Détails, mesures, compilation Windows, limites : [Documentation/PHASE2_PLUGIN.md](Documentation/PHASE2_PLUGIN.md).
+Historique : [PHASE1_RAPIDLY_ANALYSIS.md](Documentation/PHASE1_RAPIDLY_ANALYSIS.md) (SDK Rapidly, abandonné), [PHASE1B_OPEN_SOURCE_ENGINE.md](Documentation/PHASE1B_OPEN_SOURCE_ENGINE.md).
 
 ## Arborescence
 
 ```
-Prototype/      binding ctypes, moteur de séparation, CLI
-Tests/          générateur de fixture, fixtures, sorties
-Benchmarks/     comparaison des modèles, résultats mesurés
+Engine/         moteur C++ (interface SeparationEngine, modèle ONNX, outil en ligne de commande)
+Engine/models/  voice_isolator_offline_int8.onnx (67 Mo, dans le dépôt)
+Plugin/         plugin JUCE (Source/, Resources/, Tests/)
+Prototype/      prototype Python et export ONNX du modèle
+Benchmarks/     mesures de vitesse et de qualité
 Documentation/  rapports
-ThirdParty/     rapidly-sdk (propriétaire, non redistribuable seul)
+ThirdParty/     JUCE et ONNX Runtime (non versionnés, voir la documentation)
 ```
+
+## Licences des composants
+
+| Composant | Licence |
+|---|---|
+| Modèle `voice_isolator_offline*.onnx` : dérivé d'Inworld Voice Isolator v1 (export ONNX, version 8 bits quantifiée) | Apache-2.0 |
+| ONNX Runtime | MIT |
+| JUCE 9 | AGPLv3 ou licence commerciale JUCE (à régler avant de vendre) |
