@@ -30,13 +30,15 @@ target_sources(SwellSplit PRIVATE
     Source/PluginEditor.cpp)
 target_include_directories(SwellSplit PRIVATE Source)
 
+juce_add_binary_data(SwellSplitAssets SOURCES Resources/swell-mark.png)
+
 target_compile_definitions(SwellSplit PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(SwellSplit
-    PRIVATE swell_engine juce::juce_audio_utils
+    PRIVATE swell_engine SwellSplitAssets juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 set(SWELL_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/models")
