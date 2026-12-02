@@ -1,0 +1,25 @@
+# Third-party code and binaries: fetched separately (see Documentation/PHASE2_PLUGIN.md)
+ThirdParty/
+# Models: exported locally with Prototype/export_onnx.py (too large for GitHub)
+Engine/models/
+# Build outputs
+build/
+*.dll
+*.lib
+*.exp
+*.obj
+*.pdb
+# Python environments and caches
+.venv*/
+.python/
+__pycache__/
+*.pyc
+# Audio: test recordings are not redistributable, fixtures and demos are regenerated locally
+*.wav
+*.flac
+*.mp3
+Demo/
+Tests/output/
+Tests/real_audio/
+Tests/fixtures/
+.claude/

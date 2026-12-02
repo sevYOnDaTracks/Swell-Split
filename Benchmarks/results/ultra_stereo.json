@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "date": "2026-12-02 14:04:03",
+    "licence": "none (watermarked demo mode)",
+    "fixture": "Tests\\fixtures\\speech_stereo",
+    "machine": "Intel64 Family 6 Model 181 Stepping 0, GenuineIntel",
+    "os": "Windows-11-10.0.26300-SP0",
+    "logical_cpus": 14,
+    "python": "3.13.14",
+    "sdk_binary": "RapidlyEngine.dll",
+    "vector_library": "Intel IPP"
+  },
+  "rows": [
+    {
+      "model": "speech-denoise-dereverb-96ms.v1.1.rapidly",
+      "host_rate": 48000,
+      "channels": 2,
+      "block": 512,
+      "latency_reported_smp": 4608,
+      "latency_reported_ms": 96.0,
+      "realtime_holdback_smp": 4144,
+      "stream_offset_smp": 0,
+      "voice_si_sdr_db": 2.54,
+      "input_si_sdr_db": 2.17,
+      "voice_sdr_db": 3.24,
+      "voice_stoi": 0.931,
+      "input_stoi": 0.918,
+      "reverb_si_sdr_db": -3.42,
+      "noise_si_sdr_db": -7.76,
+      "voice_residual_vs_ref_db": -3.24,
+      "recon_stems_vs_input_db": -3.65,
+      "recon_unity_mix_vs_input_db": -8.16,
+      "voice_hf_8k_16k_delta_db": 16.98,
+      "voice_hf_16k_20k_delta_db": 8.74,
+      "voice_onset_sharpness_db": 11.2,
+      "ref_onset_sharpness_db": 13.47,
+      "seconds_3_stems": 14.425,
+      "realtime_factor_3_stems": 2.5,
+      "cpu_percent_one_core_3_stems": 39.93,
+      "memory_3_processors_mb": 23.3,
+      "stereo_side_recon_vs_input_db": -133.49,
+      "voice_side_to_mid_db": -9.98,
+      "reverb_side_to_mid_db": -6.15
+    }
+  ]
+}
